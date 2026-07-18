@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Departures — Split-Flap Calculator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --case:#111113;
+    --case-trim:#232326;
+    --rivet:#3a3a3e;
+    --flap-bg:#1a1a1a;
+    --flap-bg-hi:#2b2b2b;
+    --flap-text:#f4ecd8;
+    --amber:#E8A33D;
+    --amber-dim:#8a5f22;
+    --seam: rgba(0,0,0,.55);
+    --font-flap:'Archivo Narrow', sans-serif;
+    --font-mono:'Space Mono', monospace;
+  }
+
+  *{ box-sizing:border-box; }
+
+  body{
+    margin:0;
+    min-height:100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:
+      radial-gradient(circle at 50% -10%, #2a2a2c, transparent 60%),
+      #060607;
+    font-family: var(--font-mono);
+    padding: 30px 12px;
+  }
+
+  .board{
+    width: 420px;
+    max-width: 94vw;
+    background: linear-gradient(170deg, var(--case-trim), var(--case));
+    border-radius: 14px;
+    padding: 22px 20px 24px;
+    position:relative;
+    box-shadow:
+      0 40px 90px rgba(0,0,0,.65),
+      inset 0 1px 0 rgba(255,255,255,.05);
+  }
+
+  /* corner rivets */
+  .rivet{
+    position:absolute;
+    width:7px; height:7px;
+    border-radius:50%;
+    background: radial-gradient(circle at 35% 30%, #6a6a6e, var(--rivet));
+  }
+  .rivet.tl{ top:10px; left:10px; }
+  .rivet.tr{ top:10px; right:10px; }
+  .rivet.bl{ bottom:10px; left:10px; }
+  .rivet.br{ bottom:10px; right:10px; }
+
+  /* ---------- Header strip ---------- */
+  .strip{
+    display:flex;
+    justify-content:space-between;
+    padding: 2px 6px 12px;
+    color: var(--amber);
+    font-size:10px;
+    letter-spacing:.2em;
+    text-transform:uppercase;
+    border-bottom: 1px solid rgba(255,255,255,.06);
+    margin-bottom:14px;
+  }
+  .strip span.dim{ color:#8b877c; }
+
+  /* ---------- Expression readout ---------- */
+  .expr-row{
+    text-align:right;
+    font-size:12px;
+    letter-spacing:.05em;
+    color:#8b877c;
+    min-height:16px;
+    margin-bottom:10px;
+    padding: 0 4px;
+    word-break: break-all;
+  }
+
+  /* ---------- Split-flap display ---------- */
+  .board-display{
+    display:flex;
+    justify-content:center;
+    gap:4px;
+    padding: 14px 6px 18px;
+    perspective: 500px;
+    flex-wrap: nowrap;
+    overflow:hidden;
+  }
+  .flap{
+    position:relative;
+    width: clamp(20px, 7.4vw, 30px);
+    height: clamp(34px, 12vw, 48px);
+    background: linear-gradient(180deg, var(--flap-bg-hi) 0 50%, var(--flap-bg) 50% 100%);
+    border-radius: 3px;
+    box-shadow:
+      0 2px 0 rgba(0,0,0,.5),
+      inset 0 0 0 1px rgba(255,255,255,.03);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    overflow:hidden;
+  }
+  .flap::after{
+    /* center seam line, like the physical split */
+    content:'';
+    position:absolute;
+    left:0; right:0; top:50%;
+    height:1px;
+    background: var(--seam);
+    transform: translateY(-0.5px);
+  }
+  .flap .char{
+    font-family: var(--font-flap);
+    font-weight:700;
+    font-size: clamp(16px, 5.6vw, 24px);
+    color: var(--flap-text);
+    line-height:1;
+    transform-style:preserve-3d;
+    display:inline-block;
+  }
+  .flap.op .char{ color: var(--amber); }
+  .flap.blank{ background: linear-gradient(180deg, #1f1f1f 0 50%, #171717 50% 100%); }
+
+  @keyframes flipChar{
+    0%   { transform: rotateX(0deg);   opacity:1; }
+    45%  { transform: rotateX(90deg);  opacity:.25; }
+    55%  { transform: rotateX(90deg);  opacity:.25; }
+    100% { transform: rotateX(0deg);   opacity:1; }
+  }
+  .flap.flip .char{
+    animation: flipChar .32s ease;
+  }
+
+  /* ---------- Status line ---------- */
+  .status-row{
+    display:flex;
+    justify-content:center;
+    gap:10px;
+    margin-bottom:16px;
+  }
+  .status-pill{
+    font-size:9.5px;
+    letter-spacing:.16em;
+    text-transform:uppercase;
+    color:#8b877c;
+    border:1px solid rgba(255,255,255,.08);
+    border-radius:999px;
+    padding:4px 12px;
+    transition: all .2s ease;
+  }
+  .status-pill.on{
+    color:#161412;
+    background: var(--amber);
+    border-color: var(--amber);
+    font-weight:700;
+  }
+
+  /* ---------- Keypad ---------- */
+  .keys{
+    display:grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap:9px;
+  }
+  button.key{
+    border:none;
+    border-radius:9px;
+    height:54px;
+    background: linear-gradient(180deg, #29292b, #1b1b1c);
+    color: var(--flap-text);
+    font-family: var(--font-flap);
+    font-weight:700;
+    font-size:17px;
+    cursor:pointer;
+    position:relative;
+    box-shadow: 0 3px 0 rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.04);
+    transition: transform .06s ease, box-shadow .06s ease, filter .15s ease;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:2px;
+  }
+  button.key .cap{
+    font-family: var(--font-mono);
+    font-size:7.5px;
+    letter-spacing:.14em;
+    color:#7a766c;
+    text-transform:uppercase;
+  }
+  button.key:active,
+  button.key.pressed{
+    transform: translateY(3px);
+    box-shadow:none;
+  }
+  button.key:hover{ filter: brightness(1.15); }
+
+  button.key.op{
+    background: linear-gradient(180deg, #d99435, var(--amber-dim));
+    color:#1a1207;
+  }
+  button.key.op .cap{ color: rgba(20,14,4,.55); }
+
+  button.key.func{
+    background: linear-gradient(180deg, #3c3c3e, #262628);
+    color: var(--amber);
+  }
+
+  button.key.go{
+    background: linear-gradient(180deg, #f0b153, #c4832a);
+    color:#1a1207;
+    grid-row: span 2;
+    height:auto;
+  }
+  button.key.go .cap{ color: rgba(20,14,4,.6); }
+
+  button.key.zero{ grid-column: span 2; }
+
+  footer.hint{
+    text-align:center;
+    margin-top:16px;
+    font-size:9px;
+    letter-spacing:.14em;
+    color:#5f5c54;
+    text-transform:uppercase;
+  }
+
+  @media (max-width:380px){
+    button.key{ height:48px; font-size:15px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="board">
+  <span class="rivet tl"></span>
+  <span class="rivet tr"></span>
+  <span class="rivet bl"></span>
+  <span class="rivet br"></span>
+
+  <div class="strip">
+    <span>Gate&nbsp;04 · Arithmetic</span>
+    <span class="dim" id="clock">— : —</span>
+  </div>
+
+  <div class="expr-row" id="expr">&nbsp;</div>
+
+  <div class="board-display" id="display"></div>
+
+  <div class="status-row">
+    <span class="status-pill on" id="statusReady">READY</span>
+    <span class="status-pill" id="statusCalc">CALCULATING</span>
+    <span class="status-pill" id="statusErr">DELAYED</span>
+  </div>
+
+  <div class="keys" id="keys">
+    <button class="key func" data-action="clear">CLR<span class="cap">all clear</span></button>
+    <button class="key func" data-action="backspace">DEL<span class="cap">back one</span></button>
+    <button class="key func" data-action="percent">%<span class="cap">percent</span></button>
+    <button class="key op" data-op="÷">÷<span class="cap">divide</span></button>
+
+    <button class="key" data-num="7">7</button>
+    <button class="key" data-num="8">8</button>
+    <button class="key" data-num="9">9</button>
+    <button class="key op" data-op="×">×<span class="cap">multiply</span></button>
+
+    <button class="key" data-num="4">4</button>
+    <button class="key" data-num="5">5</button>
+    <button class="key" data-num="6">6</button>
+    <button class="key op" data-op="−">−<span class="cap">subtract</span></button>
+
+    <button class="key" data-num="1">1</button>
+    <button class="key" data-num="2">2</button>
+    <button class="key" data-num="3">3</button>
+    <button class="key op" data-op="+">+<span class="cap">add</span></button>
+
+    <button class="key zero" data-num="0">0</button>
+    <button class="key" data-action="decimal">.</button>
+    <button class="key go" data-action="equals">GO<span class="cap">boarding</span></button>
+  </div>
+
+  <footer class="hint">Keyboard ready · Esc clears the board</footer>
+</div>
+
+<script>
+  const SLOTS = 11;
+  const displayEl = document.getElementById('display');
+  const exprEl = document.getElementById('expr');
+  const statusReady = document.getElementById('statusReady');
+  const statusCalc = document.getElementById('statusCalc');
+  const statusErr = document.getElementById('statusErr');
+  const clockEl = document.getElementById('clock');
+  const keys = document.getElementById('keys');
+
+  // build flap slots
+  const flapEls = [];
+  for(let i=0;i<SLOTS;i++){
+    const f = document.createElement('div');
+    f.className = 'flap blank';
+    f.innerHTML = '<span class="char">&nbsp;</span>';
+    f.dataset.current = ' ';
+    displayEl.appendChild(f);
+    flapEls.push(f);
+  }
+
+  function setStatus(mode){
+    statusReady.classList.toggle('on', mode==='ready');
+    statusCalc.classList.toggle('on', mode==='calc');
+    statusErr.classList.toggle('on', mode==='err');
+  }
+
+  function renderFlaps(str){
+    // right-align within SLOTS, pad left with spaces, truncate if too long
+    let s = str;
+    if(s.length > SLOTS) s = s.slice(0, SLOTS);
+    const padded = s.padStart(SLOTS, ' ');
+    for(let i=0;i<SLOTS;i++){
+      const ch = padded[i];
+      const el = flapEls[i];
+      if(el.dataset.current === ch) continue;
+      const isOp = '+−×÷'.includes(ch);
+      el.classList.toggle('op', isOp);
+      el.classList.toggle('blank', ch === ' ');
+      el.classList.add('flip');
+      setTimeout(()=>{
+        el.querySelector('.char').textContent = ch === ' ' ? '\u00A0' : ch;
+      }, 140);
+      setTimeout(()=>{ el.classList.remove('flip'); }, 320);
+      el.dataset.current = ch;
+    }
+  }
+
+  let current = '0';
+  let expression = '';
+  let evalExpr = '';
+  let justEvaluated = false;
+
+  const opMap = { '÷':'/', '×':'*', '−':'-', '+':'+' };
+
+  function formatNumber(numStr){
+    if(numStr === '' || numStr === '-') return numStr;
+    if(numStr.toLowerCase().includes('e')) return numStr;
+    const [intPart, decPart] = numStr.split('.');
+    const withCommas = Number(intPart).toLocaleString('en-US');
+    return decPart !== undefined ? `${withCommas}.${decPart}` : withCommas;
+  }
+
+  function updateScreen(){
+    exprEl.textContent = expression || '\u00A0';
+    renderFlaps(formatNumber(current));
+  }
+
+  function showError(){
+    setStatus('err');
+    renderFlaps('ERR!');
+    current = '0';
+    evalExpr = '';
+    expression = '';
+    setTimeout(()=> setStatus('ready'), 1500);
+  }
+
+  function inputDigit(d){
+    setStatus('ready');
+    if(justEvaluated){
+      current = '0';
+      expression = '';
+      evalExpr = '';
+      justEvaluated = false;
+    }
+    if(current === '0' && d !== '.'){
+      current = d;
+    } else if(d === '.'){
+      if(!current.includes('.')) current += '.';
+    } else {
+      if(current.replace('-','').replace('.','').length >= SLOTS - 1) return;
+      current += d;
+    }
+    updateScreen();
+  }
+
+  function inputOp(op){
+    justEvaluated = false;
+    setStatus('calc');
+    if(evalExpr === '' && current === '0' && op === '−'){
+      current = '-';
+      updateScreen();
+      return;
+    }
+    evalExpr += current + opMap[op];
+    expression += current + op;
+    current = '0';
+    updateScreen();
+  }
+
+  function backspace(){
+    if(justEvaluated) return;
+    if(current.length <= 1 || (current.length === 2 && current.startsWith('-'))){
+      current = '0';
+    } else {
+      current = current.slice(0, -1);
+    }
+    updateScreen();
+  }
+
+  function clearAll(){
+    current = '0';
+    expression = '';
+    evalExpr = '';
+    justEvaluated = false;
+    setStatus('ready');
+    updateScreen();
+  }
+
+  function percent(){
+    const val = parseFloat(current);
+    if(isNaN(val)) return;
+    current = String(val / 100);
+    updateScreen();
+  }
+
+  function equals(){
+    if(evalExpr === '') return;
+    const fullExpr = evalExpr + current;
+    try{
+      if(!/^[0-9+\-*/.\s]+$/.test(fullExpr)) throw new Error('bad');
+      let raw = Function('"use strict"; return (' + fullExpr + ')')();
+      if(!isFinite(raw)) throw new Error('inf');
+      raw = Math.round((raw + Number.EPSILON) * 1e10) / 1e10;
+      expression = expression + current + ' =';
+      current = String(raw);
+      evalExpr = '';
+      justEvaluated = true;
+      setStatus('ready');
+      updateScreen();
+    } catch(e){
+      showError();
+    }
+  }
+
+  function pressVisual(btn){
+    if(!btn) return;
+    btn.classList.add('pressed');
+    setTimeout(()=>btn.classList.remove('pressed'), 100);
+  }
+
+  keys.addEventListener('click', (e) => {
+    const btn = e.target.closest('button.key');
+    if(!btn) return;
+    pressVisual(btn);
+
+    if(btn.dataset.num !== undefined){
+      inputDigit(btn.dataset.num);
+    } else if(btn.dataset.op){
+      inputOp(btn.dataset.op);
+    } else if(btn.dataset.action === 'clear'){
+      clearAll();
+    } else if(btn.dataset.action === 'backspace'){
+      backspace();
+    } else if(btn.dataset.action === 'percent'){
+      percent();
+    } else if(btn.dataset.action === 'decimal'){
+      inputDigit('.');
+    } else if(btn.dataset.action === 'equals'){
+      equals();
+    }
+  });
+
+  const keyToOp = { '/':'÷', '*':'×', '-':'−', '+':'+' };
+
+  window.addEventListener('keydown', (e) => {
+    const key = e.key;
+    let btnToFlash = null;
+
+    if(/^[0-9]$/.test(key)){
+      inputDigit(key);
+      btnToFlash = keys.querySelector(`[data-num="${key}"]`);
+    } else if(key === '.'){
+      inputDigit('.');
+      btnToFlash = keys.querySelector('[data-action="decimal"]');
+    } else if(['/','*','-','+'].includes(key)){
+      inputOp(keyToOp[key]);
+      btnToFlash = keys.querySelector(`[data-op="${keyToOp[key]}"]`);
+    } else if(key === 'Enter' || key === '='){
+      e.preventDefault();
+      equals();
+      btnToFlash = keys.querySelector('[data-action="equals"]');
+    } else if(key === 'Backspace'){
+      backspace();
+      btnToFlash = keys.querySelector('[data-action="backspace"]');
+    } else if(key === 'Escape'){
+      clearAll();
+      btnToFlash = keys.querySelector('[data-action="clear"]');
+    } else if(key === '%'){
+      percent();
+      btnToFlash = keys.querySelector('[data-action="percent"]');
+    }
+    pressVisual(btnToFlash);
+  });
+
+  // little live clock in the header, just for board atmosphere
+  function tickClock(){
+    const now = new Date();
+    const h = String(now.getHours()).padStart(2,'0');
+    const m = String(now.getMinutes()).padStart(2,'0');
+    clockEl.textContent = `${h}:${m} LCL`;
+  }
+  tickClock();
+  setInterval(tickClock, 15000);
+
+  updateScreen();
+</script>
+
+</body>
+</html>
